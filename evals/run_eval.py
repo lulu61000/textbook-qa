@@ -138,9 +138,9 @@ def run_retrieval_only(args, retriever, chunks):
     # terminal
     print(f"\nretriever={args.retriever}  k={args.k}  k_wide={args.k_wide}  depth={depth}")
     print(page_fallback_status(use_pages, n_pages))
-    embed = embed_status(retriever)
-    if embed:
-        print(embed)
+    extra = [s for s in (fusion_status(retriever), embed_status(retriever)) if s]
+    for s in extra:
+        print(s)
     print(f"ranks: N = keyword match, Np = page match only, >{depth} = neither, n/a = untestable\n")
     print(f"{head[0]:<14}{head[1]:>4}{head[2]:>11}{head[3]:>12}{head[4]:>7}{head[5]:>11}  {head[6]}")
     for row in table:
@@ -148,7 +148,7 @@ def run_retrieval_only(args, retriever, chunks):
 
     if not args.no_record:
         out = record_baseline(args, chunks, depth, head, table,
-                              page_fallback_status(use_pages, n_pages), embed)
+                              page_fallback_status(use_pages, n_pages), extra)
         print(f"\n-> appended to {out}")
 
 
@@ -179,6 +179,11 @@ def _run_info(chunks) -> dict:
 BASELINES = Path(__file__).parent / "baselines.md"
 
 
+def fusion_status(retriever) -> str | None:
+    """How a hybrid fused its two lists, or None for single retrievers."""
+    return retriever.describe() if hasattr(retriever, "describe") else None
+
+
 def embed_status(retriever) -> str | None:
     """Which embedding model and prefixes produced the vectors, or None for BM25."""
     vec = getattr(retriever, "vector", retriever)       # hybrid wraps a VectorRetriever
@@ -191,7 +196,7 @@ def embed_status(retriever) -> str | None:
 
 
 def record_baseline(args, chunks, depth, head, table, page_status: str,
-                    embed: str | None = None) -> Path:
+                    extra: list[str] = ()) -> Path:
     info = _run_info(chunks)
     lines = []
     if not BASELINES.exists():
@@ -199,7 +204,6 @@ def record_baseline(args, chunks, depth, head, table, page_status: str,
                   "Appended by `python -m evals.run_eval --retrieval-only`. "
                   "Newest at the bottom. Ranks: position where the correct chunk "
                   f"is first fully retrieved; `>N` = not found in the top N.", ""]
-    weight = f", bm25_weight={config.BM25_WEIGHT}" if args.retriever == "hybrid" else ""
     lines += [
         f"## {info['when']} · {args.retriever} · k={args.k}",
         "",
@@ -207,10 +211,10 @@ def record_baseline(args, chunks, depth, head, table, page_status: str,
         f"- corpus: {args.corpus or 'not given'} — `index/chunks.jsonl`, "
         f"{info['chunks']} chunks, sha1 `{info['chunks_sha']}`",
         f"- config: k={args.k}, k_wide={args.k_wide}, rank_depth={depth}, "
-        f"chunk_target_tokens={config.CHUNK_TARGET_TOKENS}{weight}, "
+        f"chunk_target_tokens={config.CHUNK_TARGET_TOKENS}, "
         f"tokenizer sha1 `{info['tokenizer_sha']}`",
         f"- {page_status}",
-        *([f"- {embed}"] if embed else []),
+        *[f"- {s}" for s in extra],
         f"- code: git `{info['git']}`",
         f"- ranks: `N` keyword match, `Np` page match only (keywords missed), "
         f"`>{depth}` neither, `n/a` untestable (no keywords or pages)",

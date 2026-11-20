@@ -83,3 +83,113 @@ Appended by `python -m evals.run_eval --retrieval-only`. Newest at the bottom. R
 | abstention | 4 | n/a | n/a | n/a | n/a | abs01:n/a abs02:n/a abs03:n/a abs04:n/a |
 | **all** | 37 | 0.55 | 0.70 | 0.49 | 0 |  |
 
+## 2026-11-20 11:32 · hybrid · k=3
+
+- note: hybrid #1: RRF w=0.5 c=60 (plain RRF)
+- corpus: My_words.pdf — `index/chunks.jsonl`, 169 chunks, sha1 `c6d96f65`
+- config: k=3, k_wide=10, rank_depth=50, chunk_target_tokens=150, tokenizer sha1 `9a889766`
+- page fallback OFF (7 pages <= 50)
+- fusion rrf, bm25_weight=0.5, c=60, pool=k*3 per retriever
+- embed: BAAI/bge-small-en-v1.5, prefixes from config.EMBED_PREFIXES, query prefix 'Represent this sentence for searching relevant passages: ', document prefix '', cache `vectors_76addaf10d.npy`
+- code: git `8afda4d + uncommitted changes`
+- ranks: `N` keyword match, `Np` page match only (keywords missed), `>50` neither, `n/a` untestable (no keywords or pages)
+
+| type | n | recall@3 | recall@10 | MRR | page-only | ranks |
+|---|---|---|---|---|---|---|
+| numeric | 13 | 0.62 | 0.85 | 0.62 | 0 | num01:5 num02:11 num03:1 num04:1 num05:1 num06:1 num07:1 num08:2 num09:1 num10:1 num11:>50 num12:6 num13:8 |
+| definition | 5 | 0.60 | 0.80 | 0.43 | 0 | def01:3 def02:1 def03:2 def04:12 def05:4 |
+| lexical | 3 | 1.00 | 1.00 | 0.78 | 0 | lex01:1 lex02:1 lex03:3 |
+| paraphrase | 7 | 0.43 | 0.57 | 0.37 | 0 | par01:10 par02:1 par03:>50 par04:47 par05:>50 par06:1 par07:2 |
+| cross_section | 4 | 0.25 | 0.25 | 0.11 | 0 | xsec01:34 xsec02:12 xsec03:>50 xsec04:3 |
+| conflict | 1 | 1.00 | 1.00 | 1.00 | 0 | conf01:1 |
+| abstention | 4 | n/a | n/a | n/a | n/a | abs01:n/a abs02:n/a abs03:n/a abs04:n/a |
+| **all** | 37 | 0.58 | 0.73 | 0.50 | 0 |  |
+
+## 2026-11-20 11:32 · hybrid · k=3
+
+- note: hybrid #2: RRF w=0.5 c=10 (sharper ranks for small corpus)
+- corpus: My_words.pdf — `index/chunks.jsonl`, 169 chunks, sha1 `c6d96f65`
+- config: k=3, k_wide=10, rank_depth=50, chunk_target_tokens=150, tokenizer sha1 `9a889766`
+- page fallback OFF (7 pages <= 50)
+- fusion rrf, bm25_weight=0.5, c=10, pool=k*3 per retriever
+- embed: BAAI/bge-small-en-v1.5, prefixes from config.EMBED_PREFIXES, query prefix 'Represent this sentence for searching relevant passages: ', document prefix '', cache `vectors_76addaf10d.npy`
+- code: git `8afda4d + uncommitted changes`
+- ranks: `N` keyword match, `Np` page match only (keywords missed), `>50` neither, `n/a` untestable (no keywords or pages)
+
+| type | n | recall@3 | recall@10 | MRR | page-only | ranks |
+|---|---|---|---|---|---|---|
+| numeric | 13 | 0.62 | 0.85 | 0.62 | 0 | num01:8 num02:13 num03:1 num04:1 num05:1 num06:1 num07:1 num08:2 num09:1 num10:1 num11:>50 num12:5 num13:6 |
+| definition | 5 | 0.80 | 1.00 | 0.52 | 0 | def01:3 def02:1 def03:2 def04:2 def05:4 |
+| lexical | 3 | 0.67 | 1.00 | 0.75 | 0 | lex01:1 lex02:1 lex03:4 |
+| paraphrase | 7 | 0.43 | 0.43 | 0.37 | 0 | par01:12 par02:1 par03:>50 par04:46 par05:>50 par06:1 par07:2 |
+| cross_section | 4 | 0.25 | 0.50 | 0.12 | 0 | xsec01:44 xsec02:10 xsec03:47 xsec04:3 |
+| conflict | 1 | 1.00 | 1.00 | 1.00 | 0 | conf01:1 |
+| abstention | 4 | n/a | n/a | n/a | n/a | abs01:n/a abs02:n/a abs03:n/a abs04:n/a |
+| **all** | 37 | 0.58 | 0.76 | 0.51 | 0 |  |
+
+## 2026-11-20 11:32 · hybrid · k=3
+
+- note: hybrid #3: RRF w=0.7 c=60 (config default weight)
+- corpus: My_words.pdf — `index/chunks.jsonl`, 169 chunks, sha1 `c6d96f65`
+- config: k=3, k_wide=10, rank_depth=50, chunk_target_tokens=150, tokenizer sha1 `9a889766`
+- page fallback OFF (7 pages <= 50)
+- fusion rrf, bm25_weight=0.7, c=60, pool=k*3 per retriever
+- embed: BAAI/bge-small-en-v1.5, prefixes from config.EMBED_PREFIXES, query prefix 'Represent this sentence for searching relevant passages: ', document prefix '', cache `vectors_76addaf10d.npy`
+- code: git `8afda4d + uncommitted changes`
+- ranks: `N` keyword match, `Np` page match only (keywords missed), `>50` neither, `n/a` untestable (no keywords or pages)
+
+| type | n | recall@3 | recall@10 | MRR | page-only | ranks |
+|---|---|---|---|---|---|---|
+| numeric | 13 | 0.62 | 0.77 | 0.61 | 0 | num01:8 num02:16 num03:1 num04:1 num05:1 num06:1 num07:1 num08:2 num09:1 num10:1 num11:>50 num12:24 num13:6 |
+| definition | 5 | 0.40 | 0.80 | 0.37 | 0 | def01:3 def02:1 def03:4 def04:36 def05:4 |
+| lexical | 3 | 1.00 | 1.00 | 0.78 | 0 | lex01:1 lex02:1 lex03:3 |
+| paraphrase | 7 | 0.43 | 0.57 | 0.45 | 0 | par01:9 par02:1 par03:>50 par04:34 par05:>50 par06:1 par07:1 |
+| cross_section | 4 | 0.25 | 0.25 | 0.11 | 0 | xsec01:35 xsec02:14 xsec03:>50 xsec04:3 |
+| conflict | 1 | 1.00 | 1.00 | 1.00 | 0 | conf01:1 |
+| abstention | 4 | n/a | n/a | n/a | n/a | abs01:n/a abs02:n/a abs03:n/a abs04:n/a |
+| **all** | 37 | 0.55 | 0.70 | 0.50 | 0 |  |
+
+## 2026-11-20 11:33 · hybrid · k=3
+
+- note: hybrid #4: min-max w=0.5
+- corpus: My_words.pdf — `index/chunks.jsonl`, 169 chunks, sha1 `c6d96f65`
+- config: k=3, k_wide=10, rank_depth=50, chunk_target_tokens=150, tokenizer sha1 `9a889766`
+- page fallback OFF (7 pages <= 50)
+- fusion minmax, bm25_weight=0.5, pool=k*3 per retriever
+- embed: BAAI/bge-small-en-v1.5, prefixes from config.EMBED_PREFIXES, query prefix 'Represent this sentence for searching relevant passages: ', document prefix '', cache `vectors_76addaf10d.npy`
+- code: git `8afda4d + uncommitted changes`
+- ranks: `N` keyword match, `Np` page match only (keywords missed), `>50` neither, `n/a` untestable (no keywords or pages)
+
+| type | n | recall@3 | recall@10 | MRR | page-only | ranks |
+|---|---|---|---|---|---|---|
+| numeric | 13 | 0.69 | 0.85 | 0.67 | 0 | num01:7 num02:13 num03:1 num04:1 num05:1 num06:1 num07:1 num08:1 num09:1 num10:1 num11:>50 num12:5 num13:3 |
+| definition | 5 | 0.80 | 1.00 | 0.52 | 0 | def01:3 def02:1 def03:2 def04:2 def05:4 |
+| lexical | 3 | 1.00 | 1.00 | 0.78 | 0 | lex01:1 lex02:1 lex03:3 |
+| paraphrase | 7 | 0.43 | 0.57 | 0.45 | 0 | par01:10 par02:1 par03:41 par04:30 par05:>50 par06:1 par07:1 |
+| cross_section | 4 | 0.25 | 0.25 | 0.11 | 0 | xsec01:33 xsec02:14 xsec03:50 xsec04:3 |
+| conflict | 1 | 1.00 | 1.00 | 1.00 | 0 | conf01:1 |
+| abstention | 4 | n/a | n/a | n/a | n/a | abs01:n/a abs02:n/a abs03:n/a abs04:n/a |
+| **all** | 37 | 0.64 | 0.76 | 0.55 | 0 |  |
+
+## 2026-11-20 11:33 · hybrid · k=3
+
+- note: hybrid #5: min-max w=0.7
+- corpus: My_words.pdf — `index/chunks.jsonl`, 169 chunks, sha1 `c6d96f65`
+- config: k=3, k_wide=10, rank_depth=50, chunk_target_tokens=150, tokenizer sha1 `9a889766`
+- page fallback OFF (7 pages <= 50)
+- fusion minmax, bm25_weight=0.7, pool=k*3 per retriever
+- embed: BAAI/bge-small-en-v1.5, prefixes from config.EMBED_PREFIXES, query prefix 'Represent this sentence for searching relevant passages: ', document prefix '', cache `vectors_76addaf10d.npy`
+- code: git `8afda4d + uncommitted changes`
+- ranks: `N` keyword match, `Np` page match only (keywords missed), `>50` neither, `n/a` untestable (no keywords or pages)
+
+| type | n | recall@3 | recall@10 | MRR | page-only | ranks |
+|---|---|---|---|---|---|---|
+| numeric | 13 | 0.69 | 0.77 | 0.66 | 0 | num01:7 num02:16 num03:1 num04:1 num05:1 num06:1 num07:1 num08:1 num09:1 num10:1 num11:>50 num12:18 num13:3 |
+| definition | 5 | 0.60 | 1.00 | 0.43 | 0 | def01:3 def02:1 def03:2 def04:10 def05:5 |
+| lexical | 3 | 1.00 | 1.00 | 0.78 | 0 | lex01:1 lex02:1 lex03:3 |
+| paraphrase | 7 | 0.43 | 0.57 | 0.36 | 0 | par01:9 par02:3 par03:42 par04:27 par05:>50 par06:1 par07:1 |
+| cross_section | 4 | 0.25 | 0.25 | 0.11 | 0 | xsec01:33 xsec02:14 xsec03:>50 xsec04:3 |
+| conflict | 1 | 1.00 | 1.00 | 1.00 | 0 | conf01:1 |
+| abstention | 4 | n/a | n/a | n/a | n/a | abs01:n/a abs02:n/a abs03:n/a abs04:n/a |
+| **all** | 37 | 0.61 | 0.73 | 0.52 | 0 |  |
+

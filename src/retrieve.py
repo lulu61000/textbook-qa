@@ -112,22 +112,64 @@ class VectorRetriever:
         return [(self.chunks[i], float(scores[i])) for i in top]
 
 
+FUSIONS = ("rrf", "minmax")
+
+
 class HybridRetriever:
-    def __init__(self, bm25: BM25Retriever, vector: VectorRetriever, bm25_weight: float):
-        self.bm25, self.vector, self.w = bm25, vector, bm25_weight
+    """Fuse BM25 and vector rankings.
+
+    BM25 scores are unbounded, cosine is [-1,1] -- they cannot be added
+    directly. Two ways around it, picked by `fusion`:
+
+    - "rrf": Reciprocal Rank Fusion, score = w/(c + rank_bm25) + (1-w)/(c + rank_vec).
+      Uses ranks only, so scale never matters. Loses how FAR ahead a chunk was.
+    - "minmax": scale each list's scores to [0,1], then w*bm25 + (1-w)*vec.
+      Keeps the size of a lead (e.g. an exact rare-name BM25 match), but one
+      outlier score squashes the rest of that list.
+
+    A chunk missing from one list gets 0 from that side.
+    Each retriever returns k*3 candidates before fusing; fusing two lists
+    already cut to k would lose recall.
+    """
+
+    def __init__(self, bm25: BM25Retriever, vector: VectorRetriever,
+                 bm25_weight: float, fusion: str = "rrf", rrf_c: int = 60):
+        if fusion not in FUSIONS:
+            raise ValueError(f"unknown fusion {fusion!r}; choose from {list(FUSIONS)}")
+        if not 0 <= bm25_weight <= 1:
+            raise ValueError(f"bm25_weight must be in [0, 1], got {bm25_weight}")
+        self.bm25, self.vector = bm25, vector
+        self.w, self.fusion, self.c = bm25_weight, fusion, rrf_c
+        self.n_chunks = len(bm25.chunks)
+
+    def describe(self) -> str:
+        c = f", c={self.c}" if self.fusion == "rrf" else ""
+        return f"fusion {self.fusion}, bm25_weight={self.w}{c}, pool=k*3 per retriever"
 
     def search(self, query: str, k: int) -> list[tuple[Chunk, float]]:
-        """TODO: fuse the two rankings.
+        pool = min(k * 3, self.n_chunks)
+        lists = [(self.w, self.bm25.search(query, pool)),
+                 (1 - self.w, self.vector.search(query, pool))]
 
-        BM25 scores are unbounded, cosine is [-1,1] -- you cannot add them
-        directly. Either normalize each to [0,1] first, or use Reciprocal
-        Rank Fusion (score = sum of 1/(60+rank)), which sidesteps scale
-        entirely and is usually the more robust choice.
+        fused: dict[str, float] = {}
+        by_id: dict[str, Chunk] = {}
+        for weight, hits in lists:
+            for c, part in zip((c for c, _ in hits), self._parts(hits)):
+                by_id[c.id] = c
+                fused[c.id] = fused.get(c.id, 0.0) + weight * part
 
-        Pull k*3 from each retriever before fusing, or you will fuse two
-        already-truncated lists and lose recall.
-        """
-        raise NotImplementedError
+        top = sorted(fused, key=fused.get, reverse=True)[:k]
+        return [(by_id[i], fused[i]) for i in top]
+
+    def _parts(self, hits: list[tuple[Chunk, float]]) -> list[float]:
+        """Each hit's contribution before weighting, in hit order."""
+        if self.fusion == "rrf":
+            return [1 / (self.c + r) for r in range(1, len(hits) + 1)]
+        scores = [s for _, s in hits]
+        lo, hi = min(scores, default=0.0), max(scores, default=0.0)
+        if hi == lo:               # all tied (e.g. no query term in any chunk)
+            return [0.0] * len(hits)
+        return [(s - lo) / (hi - lo) for s in scores]
 
 
 RETRIEVERS = ("bm25", "vector", "hybrid")
@@ -142,5 +184,5 @@ def get_retriever(name: str, chunks: list[Chunk]) -> Retriever:
     if name == "hybrid":
         import config
         return HybridRetriever(BM25Retriever(chunks), VectorRetriever(chunks),
-                               config.BM25_WEIGHT)
+                               config.BM25_WEIGHT, config.HYBRID_FUSION, config.RRF_C)
     raise ValueError(f"unknown retriever {name!r}; choose from {list(RETRIEVERS)}")

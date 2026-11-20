@@ -37,7 +37,7 @@ each number can be traced to what produced it.
 
 | Flag | Default | Meaning |
 |------|---------|---------|
-| `--retriever` | `bm25` | `bm25` \| `vector` \| `hybrid` (hybrid not finished yet) |
+| `--retriever` | `bm25` | `bm25` \| `vector` \| `hybrid` |
 | `--k` | `TOP_K` (3) | main cutoff |
 | `--k-wide` | 10 | second cutoff: recall@k low but recall@k-wide high = ranking problem; both low = recall problem |
 | `--rank-depth` | 50 | how deep to search for the correct chunk's rank |
@@ -69,6 +69,20 @@ so it can still disagree with end-to-end on the same question.
 - `EMBED_PREFIXES_OFF=1` (env) drops all prefixes, to measure what they're worth.
 - Vectors are cached in `index/vectors_<key>.npy`; the key covers the model,
   the prefixes and the chunk texts, so changing any of them re-encodes.
+
+### Hybrid retriever settings
+
+BM25 scores are unbounded and cosine is in [-1, 1], so the two can't be added
+directly. Each retriever returns k×3 candidates; they're merged by chunk id
+(a chunk missing from one list gets 0 from that side), then re-sorted.
+
+| Env var | Default | Meaning |
+|---------|---------|---------|
+| `HYBRID_FUSION` | `minmax` | `minmax`: scale each list's scores to [0, 1], then `w·bm25 + (1−w)·vector`. Keeps how far ahead a chunk is. `rrf`: `w/(c+rank_bm25) + (1−w)/(c+rank_vector)`, ranks only, no scale issues. |
+| `BM25_WEIGHT` | `0.5` | `w` above; vector gets `1 − w` |
+| `RRF_C` | `60` | `c` above (rrf only); smaller = bigger gap between neighbouring ranks |
+
+PowerShell example: `$env:HYBRID_FUSION="rrf"; $env:RRF_C="10"; python -m evals.run_eval --retrieval-only --retriever hybrid`
 
 ## Choosing the LLM
 
@@ -130,7 +144,7 @@ helped.
 | Run | Retrieval | Generation | Command | Status |
 |-----|-----------|------------|---------|--------|
 | A | BM25   | skipped  | `python -m evals.run_eval --retrieval-only` | ✅ done |
-| B | hybrid | skipped  | `--retrieval-only --retriever hybrid` | ⏳ needs `HybridRetriever.search` |
+| B | hybrid | skipped  | `--retrieval-only --retriever hybrid` | ✅ done |
 | C | hybrid | local 7B | `LLM_BACKEND=ollama` | ⏳ |
 | D | hybrid | Claude   | `LLM_BACKEND=claude` | ⏳ |
 
@@ -139,22 +153,45 @@ Done so far:
   retrieval-only run to `evals/baselines.md`.
 - `VectorRetriever` (bge-small-en-v1.5, query prefix, vector cache), measured
   with and without the query prefix.
+- `HybridRetriever` (min-max and RRF fusion). Five configs were fixed before
+  running, all recorded; the best became the default.
 
-Results on `My_words.pdf` (37 questions, page fallback off):
+Results on `My_words.pdf` (37 questions, 33 scorable, page fallback off):
 
 | Retriever | recall@3 | recall@10 | MRR |
 |-----------|----------|-----------|-----|
-| BM25 (A)                     | 0.45 | 0.67 | 0.48 |
-| vector, no prefix            | 0.55 | 0.70 | 0.49 |
-| vector, bge query prefix     | 0.55 | 0.79 | 0.51 |
+| BM25 (A)                       | 0.45 | 0.67 | 0.48 |
+| vector, no prefix              | 0.55 | 0.70 | 0.49 |
+| vector, bge query prefix       | 0.55 | **0.79** | 0.51 |
+| hybrid RRF w=0.5 c=60          | 0.58 | 0.73 | 0.50 |
+| hybrid RRF w=0.5 c=10          | 0.58 | 0.76 | 0.51 |
+| hybrid RRF w=0.7 c=60          | 0.55 | 0.70 | 0.50 |
+| **hybrid min-max w=0.5 (B, default)** | **0.64** | 0.76 | **0.55** |
+| hybrid min-max w=0.7           | 0.61 | 0.73 | 0.52 |
+| reference: best of BM25/vector per question | 0.67 | — | — |
 
-Vector beats BM25 overall, mostly on definition (recall@3 0.20 → 1.00), but
-is worse on paraphrase (0.29 → 0.14): each retriever wins different question
-types, which is the case for hybrid. The query prefix leaves recall@3
-unchanged and lifts recall@10 (0.70 → 0.79).
+Findings:
+- **Vector vs BM25:** vector wins on definition (recall@3 0.20 → 1.00) but
+  loses on paraphrase (0.29 → 0.14). Each wins different question types,
+  which is the case for hybrid. The bge query prefix leaves recall@3 unchanged
+  and lifts recall@10 (0.70 → 0.79).
+- **Hybrid (B − A = +0.19 recall@3):** min-max w=0.5 nearly reaches the
+  best-of-both reference (0.64 vs 0.67). The gaps between configs are 1–2
+  questions out of 33, so "min-max slightly ahead" is the honest reading.
+- **Equal weights beat 0.7 on BM25** for both fusions; the old 0.7 default
+  was a guess.
+- **Fusion can beat both retrievers:** paraphrase reached 0.43, above the
+  0.29 reference. A chunk that both rank fairly high (e.g. `par02`: 5th in
+  BM25, 4th in vector) rises to 1st.
+- **Hybrid has a cost:** definition drops from 1.00 (vector alone) to 0.80,
+  and recall@10 is lower than vector alone (0.76 vs 0.79). Hybrid puts the
+  right chunk higher, but finds slightly fewer of them in the top 10.
+- **Some questions no retriever finds** (`num11`, `par03`, `par05`,
+  `xsec03` stay near or beyond rank 50 in every config).
 
-Still to do: `HybridRetriever.search` (score fusion), then runs B–D, and a
-cost-per-query column (latency is already recorded).
+Next: chunking is the likely cause of those misses (each chunk is a single
+sentence), so try larger chunks, then run C and D and add a cost-per-query
+column.
 
 The findings are the differences between runs:
 - **B − A**: what vector retrieval adds. This is the only evidence that hybrid retrieval is worth it.

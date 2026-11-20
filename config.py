@@ -8,7 +8,17 @@ INDEX_DIR = ROOT / "index"
 
 # --- retrieval ---
 TOP_K = 3              # chunks passed to the LLM
-BM25_WEIGHT = 0.7      # term queries favour lexical match; tune this with evals
+
+# --- hybrid (HybridRetriever) ---
+# All three can be overridden by env vars, so eval runs need no code edits.
+# Defaults = best of 5 pre-chosen configs on My_words.pdf (see evals/baselines.md):
+# min-max w=0.5 gave recall@3 0.64 vs 0.55-0.61 for the others.
+HYBRID_FUSION = os.getenv("HYBRID_FUSION", "minmax")     # "rrf" | "minmax"
+# Weight on BM25 in both fusions; vector gets 1 - BM25_WEIGHT. 0.5 = plain RRF.
+BM25_WEIGHT = float(os.getenv("BM25_WEIGHT", "0.5"))
+# RRF constant: score = w/(c + rank). Larger c flattens rank differences;
+# 60 is the usual value, but with ~170 chunks a smaller c may suit better.
+RRF_C = int(os.getenv("RRF_C", "60"))
 CHUNK_TARGET_TOKENS = 150
 
 # --- embeddings (VectorRetriever) ---
