@@ -189,9 +189,33 @@ Findings:
 - **Some questions no retriever finds** (`num11`, `par03`, `par05`,
   `xsec03` stay near or beyond rank 50 in every config).
 
-Next: chunking is the likely cause of those misses (each chunk is a single
-sentence), so try larger chunks, then run C and D and add a cost-per-query
-column.
+**Chunking, step 1: fix sentence splitting (still one sentence per chunk).**
+The old splitter deleted line breaks without a space (gluing words, e.g.
+`othergreat` in the novel) and cut at every `.`, including decimals and
+abbreviations. Now line breaks become spaces, and text is split only where
+`.`/`?`/`!` is followed by a space and a capital letter, skipping known
+abbreviations (`Dr.`, `Fig.`, `et al.`…). It errs toward not splitting: two
+sentences left together lose nothing, a fact cut in half can't be recovered.
+Index: 169 → 160 chunks (old one kept as `index/chunks_before_split_fix_c6d96f65.jsonl`).
+
+| Retriever | recall@3 before → after | recall@10 | MRR |
+|-----------|-------------------------|-----------|-----|
+| BM25                  | 0.45 → 0.48 | 0.67 → 0.67 | 0.48 → 0.48 |
+| vector                | 0.55 → 0.58 | 0.79 → 0.76 | 0.51 → 0.54 |
+| hybrid min-max w=0.5  | 0.64 → 0.55 | 0.76 → 0.76 | 0.55 → 0.54 |
+
+- The two bugs barely occur in `My_words.pdf`: 255 of its 269 line breaks
+  already follow a space, and it has no decimals. The real change is that
+  questions now split at `?`. The novel should benefit more.
+- BM25 and vector each gain one question.
+- **Hybrid loses three**, and with them its lead. The best config was
+  picked on a 1–2 question margin out of 33, so that 0.64 was partly luck.
+  With this few questions, a small change to the chunks is enough to
+  reorder fusion configs.
+
+Next: pack sentences into larger chunks (`CHUNK_TARGET_TOKENS`, two sizes
+fixed in advance) and add a "words in top 3" column, since bigger chunks
+raise recall just by showing more text.
 
 The findings are the differences between runs:
 - **B − A**: what vector retrieval adds. This is the only evidence that hybrid retrieval is worth it.
