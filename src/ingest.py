@@ -44,26 +44,46 @@ def detect_headings(pages: list[tuple[int, str]]) -> dict[int, str]:
     return {}
 
 
-def chunk_pages(pages: list[tuple[int, str]], target_tokens: int) -> list[Chunk]:
-    """Split into retrieval units.
+def chunk_pages(pages: list[tuple[int, str]], target_words: int,
+                overlap: int = 0) -> list[Chunk]:
+    """Split into retrieval units: whole sentences packed up to target_words.
 
-    TODO: split on section boundaries first, then subdivide anything still
-    too long at paragraph breaks. Do NOT split at a fixed token count with no
-    regard for structure -- a definition cut in half is unrecoverable, and the
-    book's own structure is free information.
+    Sentences are never cut, so a chunk may run past target_words by up to
+    one sentence. Chunks never cross a page (keeps the page citation exact);
+    the last chunk on a page may be short. target_words=0 -> one sentence
+    per chunk. `overlap` sentences are repeated at the start of the next
+    chunk so a fact spanning a boundary is whole somewhere.
 
-    Consider a small overlap (1-2 sentences) between adjacent chunks so a
-    definition spanning a boundary still lands intact somewhere.
+    TODO: split on section boundaries first (detect_headings is still a stub).
     """
-    # Step 1 of the chunking work: one sentence per chunk, but split correctly.
-    # target_tokens is not used yet; packing sentences into larger chunks is step 2.
+    if target_words < 0 or overlap < 0:
+        raise ValueError("target_words and overlap must be >= 0")
     idd = 1
     final_chunks = []
     for page_no, text in pages:
-        for sentence in split_sentences(normalize_text(text)):
-            final_chunks.append(Chunk(idd, sentence, page_no))
+        for group in pack_sentences(split_sentences(normalize_text(text)),
+                                    target_words, overlap):
+            final_chunks.append(Chunk(idd, " ".join(group), page_no))
             idd += 1
     return final_chunks
+
+
+def pack_sentences(sentences: list[str], target_words: int,
+                   overlap: int) -> list[list[str]]:
+    """Group consecutive sentences until each group has >= target_words words."""
+    groups, i, n = [], 0, len(sentences)
+    while i < n:
+        j, words = i, 0
+        while j < n and (j == i or words < target_words):
+            words += len(sentences[j].split())
+            j += 1
+        groups.append(sentences[i:j])
+        if j >= n:
+            break
+        # Step back `overlap` sentences, but always move forward by at least
+        # one, or a one-sentence chunk with overlap=1 would loop forever.
+        i = max(j - overlap, i + 1)
+    return groups
 
 
 def normalize_text(text: str) -> str:
@@ -124,7 +144,7 @@ def parse_book_index(pages: list[tuple[int, str]]) -> dict[str, list[int]]:
     return {}
 
 
-def build(pdf_path, target_tokens: int) -> list[Chunk]:
+def build(pdf_path, target_words: int, overlap: int = 0) -> list[Chunk]:
     pages = extract_pages(pdf_path)
     pages = [(n, strip_furniture(t)) for n, t in pages]
-    return chunk_pages(pages, target_tokens)
+    return chunk_pages(pages, target_words, overlap)

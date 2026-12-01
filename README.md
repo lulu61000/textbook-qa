@@ -22,18 +22,58 @@ Ask questions about terms in a PDF textbook. Answers cite the page they came fro
 
 ## Use
 
-    python -m scripts.build_index data/book.pdf   # PDF -> index/chunks.jsonl
-    python -m evals.run_eval                      # metrics
-    streamlit run app.py                          # demo
+Three steps. All tunable settings live in [`config.py`](config.py), laid out
+in this same order; command-line flags only override config values.
+
+    python -m scripts.build_index        # 1. PDF -> index/My_words__w40_o1.jsonl
+    python -m evals.run_eval             # 2. metrics
+    streamlit run app.py                 # 3. demo
+
+**1. Build the index** (`scripts/build_index.py`). Extracts the PDF page by
+page, splits it into sentences, packs sentences into chunks of about
+`CHUNK_TARGET_WORDS` words (never across a page) with `CHUNK_OVERLAP`
+sentences shared between neighbours, and writes them to `index/`. These
+settings are frozen into the index, so the file name carries them:
+`<pdf>__w<words>_o<overlap>.jsonl`. Indexes for different settings sit side
+by side; building the same settings again overwrites that one file.
+
+**2. Evaluate** (`evals/run_eval.py`). Scores retrieval (`--retrieval-only`)
+or the whole pipeline (retrieve, then ask the LLM) against
+`evals/golden.jsonl`. It derives the index name from config the same way, so
+it can only read an index built with matching settings; if none exists it
+stops and prints the build command.
+
+**3. Demo** (`app.py`). A Streamlit page: ask a question, get an answer with
+cited pages and the source chunks. Uses the config defaults (no flags).
+Note: it still hard-codes the BM25 retriever.
+
+Flags shared by steps 1 and 2, each overriding one config value:
+
+| Flag | Config value | Default |
+|------|--------------|---------|
+| `--pdf` (or build_index's positional arg) | `SOURCE_PDF` | `data/My_words.pdf` |
+| `--chunk-words` | `CHUNK_TARGET_WORDS` (0 = one sentence per chunk) | 40 |
+| `--overlap` | `CHUNK_OVERLAP` | 1 |
+
+Example: build and score a 80-word index without touching config.
+
+    python -m scripts.build_index --chunk-words 80 --overlap 1
+    python -m evals.run_eval --retrieval-only --retriever vector --chunk-words 80 --overlap 1
+
+Layout of `config.py`: shared paths, then **1. build_index** (source PDF,
+chunk size, overlap, `chunks_file()`), **2. run_eval** (2a retrieval, also
+read by the app; 2b evaluation only; 2c generation, also read by the app),
+and **3. app.py** (no settings of its own). Settings marked `(env)` can also
+be set as environment variables.
 
 ## Recording retrieval baselines
 
 Every `--retrieval-only` run prints a per-type table and appends it to
-[`evals/baselines.md`](evals/baselines.md), together with the date, corpus,
-config (k, chunk size, tokenizer hash, chunks.jsonl hash) and git commit, so
-each number can be traced to what produced it.
+[`evals/baselines.md`](evals/baselines.md), together with the date, source
+PDF, index file and its hash, config (k, chunk size, overlap, tokenizer
+hash) and git commit, so each number can be traced to what produced it.
 
-    python -m evals.run_eval --retrieval-only --corpus My_words.pdf --note "what changed"
+    python -m evals.run_eval --retrieval-only --note "what changed"
 
 | Flag | Default | Meaning |
 |------|---------|---------|
@@ -41,10 +81,12 @@ each number can be traced to what produced it.
 | `--k` | `TOP_K` (3) | main cutoff |
 | `--k-wide` | 10 | second cutoff: recall@k low but recall@k-wide high = ranking problem; both low = recall problem |
 | `--rank-depth` | 50 | how deep to search for the correct chunk's rank |
-| `--corpus`, `--note` | — | written into the record; the index doesn't store its source PDF |
+| `--note` | — | written into the record |
 | `--no-record` | off | print only |
+| `--pdf`, `--chunk-words`, `--overlap` | config | which index to score (see Use) |
 
-Columns: recall@k, recall@k-wide, MRR, page-only count, and every question's
+Columns: recall@k, recall@k-wide, MRR, page-only count, words@k (total words
+in the top k chunks, i.e. how much text the LLM gets), and every question's
 rank. A question counts as found when the top-r chunks together contain all
 its `expect_keywords`. If they don't (within the search depth), it falls back
 to `expect_pages` (optional in `golden.jsonl`). Ranks read `N` = keyword match,
@@ -213,9 +255,39 @@ Index: 169 → 160 chunks (old one kept as `index/chunks_before_split_fix_c6d96f
   With this few questions, a small change to the chunks is enough to
   reorder fusion configs.
 
-Next: pack sentences into larger chunks (`CHUNK_TARGET_TOKENS`, two sizes
-fixed in advance) and add a "words in top 3" column, since bigger chunks
-raise recall just by showing more text.
+**Chunking, step 2: pack sentences into larger chunks.** Sizes fixed in
+advance: 0 (one sentence), 40 and 80 words, overlap 1. The paper is only
+~2,900 words, so 150-word chunks would put a sixth of it in the top 3.
+A words@3 column shows how much text each setting hands over.
+
+| Retriever | Chunk size | Chunks | recall@3 | recall@10 | MRR | words@3 |
+|-----------|-----------|--------|----------|-----------|-----|---------|
+| BM25   | 1 sentence | 160 | 0.48 | 0.67 | 0.48 | 84 |
+| BM25   | 40 words   | 105 | 0.55 | 0.73 | 0.55 | 166 |
+| BM25   | 80 words   | 54  | 0.64 | 0.79 | 0.61 | 300 |
+| vector | 1 sentence | 160 | 0.58 | 0.76 | 0.54 | 94 |
+| **vector** | **40 words (default)** | 105 | **0.76** | 0.88 | **0.75** | 170 |
+| vector | 80 words   | 54  | 0.79 | 0.91 | 0.74 | 299 |
+| hybrid | 1 sentence | 160 | 0.55 | 0.76 | 0.54 | 101 |
+| hybrid | 40 words   | 105 | 0.70 | 0.88 | 0.66 | 171 |
+| hybrid | 80 words   | 54  | 0.73 | 0.91 | 0.71 | 312 |
+
+- **Not just more text.** Matched by words, one-sentence vector chunks
+  need the top 10 (~310 words) to reach 0.76; 40-word chunks reach it in
+  the top 3 (170 words), with about half the context.
+- **40 words is the sweet spot.** 80 adds one question (0.76 → 0.79) for
+  almost twice the text, so 40 words / overlap 1 became the default.
+- **Per question** (vector, recall@3, 1 sentence → 40 words): 7 gained
+  (`num02`, `num08`, `num11`, `num12`, `par02`, `par04`, `par07`), 1 lost
+  (`lex02`, 3rd → 6th).
+- **The "unfindable" questions:** `num11` 46th → 1st, `xsec03` 36th → 7th,
+  `par05` not found → 25th; `par03` slipped 9th → 14th.
+- **Hybrid now trails vector alone** (0.70 vs 0.76 at 40 words). With
+  one-sentence chunks BM25 filled vector's gaps; with larger chunks it
+  pulls good vector results down. The hybrid default is due for a recheck.
+
+Next: decide the retriever for the demo (vector beats hybrid at 40 words),
+then run C and D and add a cost-per-query column.
 
 The findings are the differences between runs:
 - **B − A**: what vector retrieval adds. This is the only evidence that hybrid retrieval is worth it.

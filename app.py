@@ -5,7 +5,7 @@ the breakage.
 """
 import streamlit as st
 import config
-from src.chunks import load_chunks
+from src.chunks import load_index
 from src.retrieve import BM25Retriever
 from src.llm import get_llm
 from src.pipeline import answer
@@ -15,7 +15,7 @@ st.set_page_config(page_title="Textbook QA", layout="wide")
 
 @st.cache_resource
 def load():
-    chunks = load_chunks(config.INDEX_DIR / "chunks.jsonl")
+    chunks = load_index()     # index for config's SOURCE_PDF / CHUNK_TARGET_WORDS / CHUNK_OVERLAP
     return BM25Retriever(chunks), get_llm()
 
 

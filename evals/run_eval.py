@@ -11,7 +11,7 @@ import json, time, argparse
 from pathlib import Path
 from collections import defaultdict
 import config
-from src.chunks import load_chunks
+from src.chunks import load_index
 from src.retrieve import get_retriever, RETRIEVERS
 from src.llm import get_llm
 from src.pipeline import answer
@@ -97,11 +97,14 @@ def run_retrieval_only(args, retriever, chunks):
     rows, by_type = [], defaultdict(list)
     for case in load_golden():
         row = {"id": case["id"], "type": case["type"], "rank": None, "how": None, "na": False}
+        hits = retriever.search(case["question"], depth)
+        # How much text the top k hand to the LLM. Bigger chunks raise recall
+        # just by showing more words; this column keeps that visible.
+        row["words_k"] = sum(len(c.text.split()) for c, _ in hits[:args.k])
         if is_untestable(case, use_pages):
             row["na"] = True            # abstention: only testable end to end
         else:
-            row["rank"], row["how"] = correct_rank(
-                retriever.search(case["question"], depth), case, use_pages)
+            row["rank"], row["how"] = correct_rank(hits, case, use_pages)
         rows.append(row)
         by_type[case["type"]].append(row)
 
@@ -116,6 +119,7 @@ def run_retrieval_only(args, retriever, chunks):
             "at_wide": sum(x is not None and x <= args.k_wide for x in ranks) / len(ranks),
             "mrr": sum(1 / x for x in ranks if x) / len(ranks),
             "page_only": sum(r["how"] == "page" for r in scored),
+            "words_k": sum(r["words_k"] for r in rs) / len(rs),
         }
 
     def fmt_rank(r):
@@ -126,12 +130,12 @@ def run_retrieval_only(args, retriever, chunks):
         return f"{r['id']}:{r['rank']}{'p' if r['how'] == 'page' else ''}"
 
     head = ["type", "n", f"recall@{args.k}", f"recall@{args.k_wide}", "MRR",
-            "page-only", "ranks"]
+            "page-only", f"words@{args.k}", "ranks"]
     table = []
     for t, rs in list(by_type.items()) + [("**all**", rows)]:
         s = stats(rs)
         cells = ([f"{s['at_k']:.2f}", f"{s['at_wide']:.2f}", f"{s['mrr']:.2f}",
-                  str(s["page_only"])] if s else ["n/a"] * 4)
+                  str(s["page_only"]), f"{s['words_k']:.0f}"] if s else ["n/a"] * 5)
         ranks = "" if t == "**all**" else " ".join(fmt_rank(r) for r in rs)
         table.append([t, str(len(rs)), *cells, ranks])
 
@@ -142,9 +146,10 @@ def run_retrieval_only(args, retriever, chunks):
     for s in extra:
         print(s)
     print(f"ranks: N = keyword match, Np = page match only, >{depth} = neither, n/a = untestable\n")
-    print(f"{head[0]:<14}{head[1]:>4}{head[2]:>11}{head[3]:>12}{head[4]:>7}{head[5]:>11}  {head[6]}")
+    print(f"\nindex={config.chunks_file().name}")
+    print(f"{head[0]:<14}{head[1]:>4}{head[2]:>11}{head[3]:>12}{head[4]:>7}{head[5]:>11}{head[6]:>10}  {head[7]}")
     for row in table:
-        print(f"{row[0]:<14}{row[1]:>4}{row[2]:>11}{row[3]:>12}{row[4]:>7}{row[5]:>11}  {row[6]}")
+        print(f"{row[0]:<14}{row[1]:>4}{row[2]:>11}{row[3]:>12}{row[4]:>7}{row[5]:>11}{row[6]:>10}  {row[7]}")
 
     if not args.no_record:
         out = record_baseline(args, chunks, depth, head, table,
@@ -158,7 +163,7 @@ def _run_info(chunks) -> dict:
     from datetime import datetime
     from src import retrieve
 
-    chunks_file = config.INDEX_DIR / "chunks.jsonl"
+    chunks_file = config.chunks_file()
     try:
         git = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=config.ROOT,
                              capture_output=True, text=True).stdout.strip()
@@ -208,10 +213,10 @@ def record_baseline(args, chunks, depth, head, table, page_status: str,
         f"## {info['when']} · {args.retriever} · k={args.k}",
         "",
         f"- note: {args.note or '—'}",
-        f"- corpus: {args.corpus or 'not given'} — `index/chunks.jsonl`, "
+        f"- corpus: {config.SOURCE_PDF.name} — `index/{config.chunks_file().name}`, "
         f"{info['chunks']} chunks, sha1 `{info['chunks_sha']}`",
         f"- config: k={args.k}, k_wide={args.k_wide}, rank_depth={depth}, "
-        f"chunk_target_tokens={config.CHUNK_TARGET_TOKENS}, "
+        f"chunk_target_words={config.CHUNK_TARGET_WORDS}, chunk_overlap={config.CHUNK_OVERLAP}, "
         f"tokenizer sha1 `{info['tokenizer_sha']}`",
         f"- {page_status}",
         *[f"- {s}" for s in extra],
@@ -240,15 +245,14 @@ def main():
                    help="second cutoff; recall@k low but @k-wide high = ranking problem")
     p.add_argument("--rank-depth", type=int, default=50,
                    help="how deep to look for the correct chunk's rank")
-    p.add_argument("--corpus", default="",
-                   help="which source the index was built from, e.g. Britt-Marie.pdf")
     p.add_argument("--note", default="", help="what changed since the last run")
     p.add_argument("--no-record", action="store_true",
                    help="print only, don't append to evals/baselines.md")
+    config.add_index_args(p)      # --pdf/--chunk-words/--overlap pick the index
     args = p.parse_args()
+    config.apply_index_args(args)
 
-
-    chunks = load_chunks(config.INDEX_DIR / "chunks.jsonl")
+    chunks = load_index()
     retriever = get_retriever(args.retriever, chunks)
     if args.retrieval_only:
         run_retrieval_only(args, retriever, chunks)
@@ -288,7 +292,8 @@ def main():
         lat = sum(r['latency_s'] for r in rs) / len(rs)
         print(f"{t:<14}{len(rs):>4}{h:>10}{po:>11}{k:>11}{lat:>8.2f}s")
 
-    out = Path(__file__).parent / f"results_{args.retriever}_{llm.name.replace(':', '_')}.json"
+    out = (Path(__file__).parent /
+           f"results_{config.chunks_file().stem}_{args.retriever}_{llm.name.replace(':', '_')}.json")
     out.write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\n-> {out}")
 
